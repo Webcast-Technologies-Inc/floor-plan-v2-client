@@ -26,14 +26,23 @@ interface IModalVisibility {
 }
 
 interface DrawerContextType {
-    modal: IModalVisibility & {
-        dataSet: {
-            value: IFloor | undefined | null;
-            setValue: React.Dispatch<React.SetStateAction<IFloor | undefined | null>>;
+    floorPlanPage: IModalVisibility & {
+        dataset: {
+            floorPlan: {
+                value: IFloor | undefined | null;
+                setValue: React.Dispatch<React.SetStateAction<IFloor | undefined | null>>;
+            };
+            floorPlanUnmodifiedCopy: {
+                value: IFloor | undefined | null;
+                setValue: React.Dispatch<React.SetStateAction<IFloor | undefined | null>>;
+            };
+            stallInfo: {
+                value: any | undefined | null;
+                setValue: React.Dispatch<React.SetStateAction<any | undefined | null>>;
+            };
         };
-        originalDataSet: DataState;
         selectedTool: DataState;
-        selectedArea: {
+        selectedMarker: {
             value: IFloorPlanArea | undefined | null;
             setValue: React.Dispatch<React.SetStateAction<IFloorPlanArea | undefined | null>>;
         };
@@ -41,16 +50,11 @@ interface DrawerContextType {
             value: string | undefined;
             setValue: React.Dispatch<React.SetStateAction<string | undefined>>;
         };
-        showAllMarks: DrawerState;
         form: {
-            dataSet: FormInstance;
-            dataSetInfo: FormInstance;
+            datasetId: FormInstance;
+            stallInfo: FormInstance;
         };
-        dataSetInfo: {
-            value: any | undefined | null;
-            setValue: React.Dispatch<React.SetStateAction<any | undefined | null>>;
-        };
-        recentlyCreatedMarker: {
+        newlyAddedMarker: {
             value: IFloorPlanArea | undefined | null;
             setValue: React.Dispatch<React.SetStateAction<IFloorPlanArea | undefined | null>>;
         };
@@ -62,7 +66,7 @@ interface DrawerContextType {
         };
         form: FormInstance;
     };
-    drawer: IModalVisibility & {
+    floorModal: IModalVisibility & {
         dataSet: DataState;
         refetch: { value: boolean; setValue: React.Dispatch<React.SetStateAction<boolean>> };
     };
@@ -92,21 +96,27 @@ const modalVisibility: IModalVisibility = {
 };
 
 const initialState: DrawerContextType = {
-    modal: {
+    floorPlanPage: {
         ...modalVisibility,
-        dataSet: {
-            value: undefined,
-            setValue: () => {},
-        },
-        originalDataSet: {
-            value: undefined,
-            setValue: () => {},
+        dataset: {
+            floorPlan: {
+                value: undefined,
+                setValue: () => {},
+            },
+            floorPlanUnmodifiedCopy: {
+                value: undefined,
+                setValue: () => {},
+            },
+            stallInfo: {
+                value: undefined,
+                setValue: () => {},
+            },
         },
         selectedTool: {
             value: undefined,
             setValue: () => {},
         },
-        selectedArea: {
+        selectedMarker: {
             value: undefined,
             setValue: () => {},
         },
@@ -114,19 +124,11 @@ const initialState: DrawerContextType = {
             value: undefined,
             setValue: () => {},
         },
-        showAllMarks: {
-            visible: false,
-            setVisible: () => {},
-        },
         form: {
-            dataSet: {} as FormInstance,
-            dataSetInfo: {} as FormInstance,
+            datasetId: {} as FormInstance,
+            stallInfo: {} as FormInstance,
         },
-        dataSetInfo: {
-            value: undefined,
-            setValue: () => {},
-        },
-        recentlyCreatedMarker: {
+        newlyAddedMarker: {
             value: undefined,
             setValue: () => {},
         },
@@ -139,7 +141,7 @@ const initialState: DrawerContextType = {
         },
         form: {} as FormInstance,
     },
-    drawer: {
+    floorModal: {
         ...modalVisibility,
         dataSet: {
             value: undefined,

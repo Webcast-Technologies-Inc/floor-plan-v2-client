@@ -8,19 +8,13 @@ import DrawerVisibilityContext from "../../store/context/DrawerVisibilityContext
 import type { IFloorPlanArea } from "../../types/floorPlan";
 import CustomActionButtons from "../CustomActionButtons";
 
-const StallInformation = ({
-    loading,
-    setHighlightMarkers,
-}: {
-    loading: boolean;
-    setHighlightMarkers: React.Dispatch<React.SetStateAction<boolean>>;
-}) => {
+const StallInformation = ({ loading }: { loading: boolean }) => {
     const [messageApi, contextHolderMessage] = message.useMessage();
     const [modalAntd, contextHolderModal] = Modal.useModal();
     const { handleUpsertMarkerById } = useUpsertMarkerById();
     const { handleGetDatasetInfo } = useGetDatasetInfo();
     const { handleDeleteMarkerById } = useDeleteMarkerById();
-    const { modal, drawer, filterModal } = useContext(DrawerVisibilityContext);
+    const { floorPlanPage, floorModal, filterModal } = useContext(DrawerVisibilityContext);
     const [loadingDatasetInfoInput, setLoadingDatasetInfoInput] = useState(false);
     const [loadingGetDatasetInfoDisplay, setLoadingGetDatasetInfoDisplay] = useState(false);
     const [options, setOptions] = useState<{ label: string; value: string }[]>([]);
@@ -28,13 +22,13 @@ const StallInformation = ({
 
     useEffect(() => {
         const fetch = async () => {
-            if (!modal.dataSet.value?.dataSetId) {
+            if (!floorPlanPage.dataset.floorPlan.value?.dataSetId) {
                 return [];
             }
 
             setLoadingGetDatasetInfoFetch(true);
             const dataSetInfo = await handleGetDatasetInfo({
-                getDatasetInfoId: modal.dataSet.value?.dataSetId,
+                getDatasetInfoId: floorPlanPage.dataset.floorPlan.value?.dataSetId,
             });
 
             const options =
@@ -48,7 +42,7 @@ const StallInformation = ({
         };
 
         fetch();
-    }, [modal.dataSet.value?.dataSetId]);
+    }, [floorPlanPage.dataset.floorPlan.value?.dataSetId]);
 
     const fetchGetDatasetInfo = async (
         mounted: boolean,
@@ -82,23 +76,23 @@ const StallInformation = ({
                     type: "info",
                     content: "Dataset info does not exist!",
                 });
-                modal.form.dataSetInfo.resetFields();
-                modal.dataSetInfo.setValue(null);
+                floorPlanPage.form.stallInfo.resetFields();
+                floorPlanPage.dataset.stallInfo.setValue(null);
                 return;
             }
 
             // Step 3: Save info and update form fields
             if (!mounted) return;
-            modal.form.dataSetInfo.setFieldsValue(info);
-            modal.dataSetInfo.setValue(info);
+            floorPlanPage.form.stallInfo.setFieldsValue(info);
+            floorPlanPage.dataset.stallInfo.setValue(info);
         } catch (err: any) {
             // Ignore AbortError which occurs when a previous request is cancelled by
             // the network layer (e.g. a subsequent query launched). This is not a
             // user-facing failure and pollutes logs/UI.
             const isAbort =
                 err && (err.name === "AbortError" || /aborted/i.test(err.message ?? ""));
-            modal.form.dataSetInfo.resetFields();
-            modal.dataSetInfo.setValue(null);
+            floorPlanPage.form.stallInfo.resetFields();
+            floorPlanPage.dataset.stallInfo.setValue(null);
             if (!isAbort) {
                 messageApi.open({
                     type: "error",
@@ -111,28 +105,31 @@ const StallInformation = ({
     };
 
     useEffect(() => {
-        let mounted = true; // To avoid error when adding a new floor while modal.selectedArea.value?.dataSetInfoId has a value
+        let mounted = true; // To avoid error when adding a new floor while floorPlanPage.selectedMarker.value?.dataSetInfoId has a value
         fetchGetDatasetInfo(
             mounted,
-            modal.dataSet.value?.dataSetId,
-            modal.selectedArea.value?.dataSetInfoId
+            floorPlanPage.dataset.floorPlan.value?.dataSetId,
+            floorPlanPage.selectedMarker.value?.dataSetInfoId
         );
 
         return () => {
             // mark as unmounted for in-flight promises
             mounted = false;
         };
-    }, [modal.dataSet.value?.dataSetId, modal.selectedArea.value?.dataSetInfoId]);
+    }, [
+        floorPlanPage.dataset.floorPlan.value?.dataSetId,
+        floorPlanPage.selectedMarker.value?.dataSetInfoId,
+    ]);
 
     const onChange = (value: string, name: "dataSetInfoId") => {
-        fetchGetDatasetInfo(true, modal.dataSet.value?.dataSetId, value);
-        modal.dataSet.setValue((prev) => {
+        fetchGetDatasetInfo(true, floorPlanPage.dataset.floorPlan.value?.dataSetId, value);
+        floorPlanPage.dataset.floorPlan.setValue((prev) => {
             if (!prev) return prev;
 
             return {
                 ...prev,
                 areas: prev.areas?.map((area) =>
-                    area.id === modal.selectedArea.value?.id
+                    area.id === floorPlanPage.selectedMarker.value?.id
                         ? {
                               ...area,
                               [name]: value ?? "",
@@ -153,23 +150,28 @@ const StallInformation = ({
                 </>
             ),
             onOk: async () => {
-                if (modal.recentlyCreatedMarker.value) {
-                    modal.dataSet.setValue(modal.originalDataSet.value);
+                if (floorPlanPage.newlyAddedMarker.value) {
+                    floorPlanPage.dataset.floorPlan.setValue(
+                        floorPlanPage.dataset.floorPlanUnmodifiedCopy.value
+                    );
                 } else {
-                    if (modal.dataSet.value?.id && modal.selectedArea.value?.id) {
+                    if (
+                        floorPlanPage.dataset.floorPlan.value?.id &&
+                        floorPlanPage.selectedMarker.value?.id
+                    ) {
                         await handleDeleteMarkerById({
-                            floorId: modal.dataSet.value?.id,
-                            id: modal.selectedArea.value?.id,
+                            floorId: floorPlanPage.dataset.floorPlan.value?.id,
+                            id: floorPlanPage.selectedMarker.value?.id,
                         });
 
-                        drawer.refetch.setValue((prev) => !prev);
-                        modal.edit.setVisible(false);
+                        floorModal.refetch.setValue((prev) => !prev);
+                        floorPlanPage.edit.setVisible(false);
                     }
                 }
-                modal.form.dataSetInfo.resetFields();
-                modal.form.dataSet.resetFields();
-                modal.dataSetInfo.setValue(null);
-                modal.selectedArea.setValue(null);
+                floorPlanPage.form.stallInfo.resetFields();
+                floorPlanPage.form.datasetId.resetFields();
+                floorPlanPage.dataset.stallInfo.setValue(null);
+                floorPlanPage.selectedMarker.setValue(null);
             },
             okText: "YES",
         });
@@ -185,22 +187,23 @@ const StallInformation = ({
                 </>
             ),
             onOk: () => {
-                modal.dataSet.setValue(modal.originalDataSet.value);
-                modal.edit.setVisible(false);
-                modal.selectedArea.setValue(null);
-                modal.selectedTool.setValue(TOOL.SELECT);
-                modal.form.dataSet.resetFields();
-                modal.form.dataSetInfo.resetFields();
-                modal.dataSetInfo.setValue(null);
-                modal.recentlyCreatedMarker.setValue(null);
-                setHighlightMarkers(modal.showAllMarks.visible);
+                floorPlanPage.dataset.floorPlan.setValue(
+                    floorPlanPage.dataset.floorPlanUnmodifiedCopy.value
+                );
+                floorPlanPage.edit.setVisible(false);
+                floorPlanPage.selectedMarker.setValue(null);
+                floorPlanPage.selectedTool.setValue(TOOL.SELECT);
+                floorPlanPage.form.datasetId.resetFields();
+                floorPlanPage.form.stallInfo.resetFields();
+                floorPlanPage.dataset.stallInfo.setValue(null);
+                floorPlanPage.newlyAddedMarker.setValue(null);
             },
             okText: "YES",
         });
     };
 
     const onSave = async (values: { dataSetInfoId: string }) => {
-        if (!modal.dataSet.value?.id) {
+        if (!floorPlanPage.dataset.floorPlan.value?.id) {
             return;
         }
 
@@ -208,11 +211,11 @@ const StallInformation = ({
 
         try {
             const payload = {
-                floorId: modal.dataSet.value?.id,
-                ...modal.selectedArea.value,
-                id: modal.selectedArea.value?.id?.startsWith(TEMP_ID_FORMAT)
+                floorId: floorPlanPage.dataset.floorPlan.value?.id,
+                ...floorPlanPage.selectedMarker.value,
+                id: floorPlanPage.selectedMarker.value?.id?.startsWith(TEMP_ID_FORMAT)
                     ? undefined
-                    : modal.selectedArea.value?.id,
+                    : floorPlanPage.selectedMarker.value?.id,
                 dataSetInfoId: values.dataSetInfoId,
             };
 
@@ -223,16 +226,17 @@ const StallInformation = ({
                 content: "Floor plan update successfully!",
             });
 
-            drawer.refetch.setValue((prev) => !prev);
-            modal.form.dataSet.resetFields();
-            modal.selectedArea.setValue(null);
-            modal.originalDataSet.setValue(modal.dataSet.value);
-            modal.edit.setVisible(false);
-            modal.selectedTool.setValue(TOOL.SELECT);
-            modal.form.dataSetInfo.resetFields();
-            modal.dataSetInfo.setValue(null);
-            modal.recentlyCreatedMarker.setValue(null);
-            setHighlightMarkers(modal.showAllMarks.visible);
+            floorModal.refetch.setValue((prev) => !prev);
+            floorPlanPage.form.datasetId.resetFields();
+            floorPlanPage.selectedMarker.setValue(null);
+            floorPlanPage.dataset.floorPlanUnmodifiedCopy.setValue(
+                floorPlanPage.dataset.floorPlan.value
+            );
+            floorPlanPage.edit.setVisible(false);
+            floorPlanPage.selectedTool.setValue(TOOL.SELECT);
+            floorPlanPage.form.stallInfo.resetFields();
+            floorPlanPage.dataset.stallInfo.setValue(null);
+            floorPlanPage.newlyAddedMarker.setValue(null);
         } catch (err) {
             messageApi.open({
                 type: "error",
@@ -243,7 +247,7 @@ const StallInformation = ({
         }
     };
 
-    const dataSetId = modal.form.dataSet.getFieldValue("dataSetInfoId"); // TEMPORARY ONLY
+    const dataSetId = floorPlanPage.form.datasetId.getFieldValue("dataSetInfoId"); // TEMPORARY ONLY
 
     return (
         <>
@@ -260,23 +264,22 @@ const StallInformation = ({
                 extra={
                     <div className="flex items-center gap-x-4">
                         <Switch
-                            checked={modal.edit.visible}
+                            checked={floorPlanPage.edit.visible}
                             onChange={(checked) => {
                                 if (checked) {
                                     // Switching to Edit mode
-                                    setHighlightMarkers(true);
                                     filterModal.dataSet.setValue(null);
                                     filterModal.form.resetFields();
-                                    modal.edit.setVisible(checked);
+                                    floorPlanPage.edit.setVisible(checked);
                                 } else {
                                     // Returning to View mode
                                     onCancel();
                                 }
                             }}
                             disabled={
-                                !modal.selectedFloorLevelId.value ||
-                                !modal.selectedArea.value ||
-                                !!modal.recentlyCreatedMarker.value
+                                !floorPlanPage.selectedFloorLevelId.value ||
+                                !floorPlanPage.selectedMarker.value ||
+                                !!floorPlanPage.newlyAddedMarker.value
                             }
                             checkedChildren="Edit"
                             unCheckedChildren="View"
@@ -284,7 +287,7 @@ const StallInformation = ({
                         <CustomActionButtons
                             actions={["delete"]}
                             handleDelete={handleDelete}
-                            disabledActions={modal.selectedArea.value ? [] : ["delete"]}
+                            disabledActions={floorPlanPage.selectedMarker.value ? [] : ["delete"]}
                         />
                     </div>
                 }
@@ -295,13 +298,13 @@ const StallInformation = ({
                             key="save"
                             type="primary"
                             onClick={() => {
-                                modal.form.dataSet.submit();
+                                floorPlanPage.form.datasetId.submit();
                             }}
                             loading={loadingDatasetInfoInput}
                             disabled={
-                                !modal.edit.visible &&
-                                (modal.selectedTool.value === TOOL.SELECT ||
-                                    !modal.selectedArea.value)
+                                !floorPlanPage.edit.visible &&
+                                (floorPlanPage.selectedTool.value === TOOL.SELECT ||
+                                    !floorPlanPage.selectedMarker.value)
                             }
                         >
                             Save
@@ -310,9 +313,9 @@ const StallInformation = ({
                             key="cancel"
                             onClick={onCancel}
                             disabled={
-                                !modal.edit.visible &&
-                                (modal.selectedTool.value === TOOL.SELECT ||
-                                    !modal.selectedArea.value)
+                                !floorPlanPage.edit.visible &&
+                                (floorPlanPage.selectedTool.value === TOOL.SELECT ||
+                                    !floorPlanPage.selectedMarker.value)
                             }
                         >
                             Cancel
@@ -321,7 +324,7 @@ const StallInformation = ({
                 ]}
             >
                 <Form
-                    form={modal.form.dataSet}
+                    form={floorPlanPage.form.datasetId}
                     layout="vertical"
                     autoComplete="off"
                     onFinish={onSave}
@@ -332,16 +335,16 @@ const StallInformation = ({
                         rules={[
                             {
                                 required:
-                                    modal.edit.visible ||
-                                    (modal.selectedTool.value !== TOOL.SELECT &&
-                                        !!modal.selectedArea.value),
+                                    floorPlanPage.edit.visible ||
+                                    (floorPlanPage.selectedTool.value !== TOOL.SELECT &&
+                                        !!floorPlanPage.selectedMarker.value),
                                 message: "Dataset ID is required",
                             },
                         ]}
                     >
-                        {!modal.selectedArea.value ||
-                        modal.selectedTool.value === TOOL.MARKER ||
-                        modal.edit.visible ? (
+                        {!floorPlanPage.selectedMarker.value ||
+                        floorPlanPage.selectedTool.value === TOOL.MARKER ||
+                        floorPlanPage.edit.visible ? (
                             <Select
                                 showSearch
                                 placeholder="Search to Select"
@@ -350,9 +353,9 @@ const StallInformation = ({
                                     onChange(e, "dataSetInfoId");
                                 }}
                                 disabled={
-                                    !modal.edit.visible &&
-                                    (modal.selectedTool.value === TOOL.SELECT ||
-                                        !modal.selectedArea.value)
+                                    !floorPlanPage.edit.visible &&
+                                    (floorPlanPage.selectedTool.value === TOOL.SELECT ||
+                                        !floorPlanPage.selectedMarker.value)
                                 }
                                 allowClear
                                 optionFilterProp="label"
@@ -363,9 +366,9 @@ const StallInformation = ({
                     </Form.Item>
                 </Form>
 
-                {modal.dataSetInfo.value && (
-                    <Form form={modal.form.dataSetInfo} layout="vertical" autoComplete="off">
-                        {Object.entries(modal.dataSetInfo.value || {})
+                {floorPlanPage.dataset.stallInfo.value && (
+                    <Form form={floorPlanPage.form.stallInfo} layout="vertical" autoComplete="off">
+                        {Object.entries(floorPlanPage.dataset.stallInfo.value || {})
                             .filter(([key]) => key !== "id_primary")
                             .map(([key, value]) => (
                                 <Form.Item
