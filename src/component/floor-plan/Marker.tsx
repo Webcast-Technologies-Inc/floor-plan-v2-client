@@ -1,50 +1,57 @@
-import { Tooltip } from "antd";
 import { useEffect, useRef, useState } from "react";
-import { TOOL } from "../../constant";
-import type { IFloorPlanArea, ITool } from "../../types/floorPlan";
 
-interface MarkerPointProps {
-    marker: IFloorPlanArea;
+interface IMarker {
+    containerRef: React.RefObject<HTMLDivElement | null>;
+    height?: number;
+    width?: number;
+    position: {
+        x: number;
+        y: number;
+    };
     isSelected: boolean;
-    selectedTool: ITool;
-    isHighlighted: boolean;
     onClick: () => void;
     onDragEnd: (x: number, y: number) => void;
-    isEditable: boolean;
-    containerRef: React.RefObject<HTMLDivElement | null>;
+    draggable: boolean;
+    render?: (state: {
+        isSelected: boolean;
+        isDragging: boolean;
+        hasMoved: boolean;
+    }) => React.ReactNode;
 }
 
-export const MarkerPoint = ({
-    marker,
+const Marker = ({
+    containerRef,
+    height = 24,
+    width = 24,
+    position,
     isSelected,
-    selectedTool,
-    isHighlighted,
     onClick,
     onDragEnd,
-    isEditable,
-    containerRef,
-}: MarkerPointProps) => {
+    draggable,
+    render,
+}: IMarker) => {
     const [isDragging, setIsDragging] = useState(false);
-    const [position, setPosition] = useState({ x: marker.x, y: marker.y });
+    const [currentPosition, setCurrentPosition] = useState({ x: position.x, y: position.y });
     const markerRef = useRef<HTMLDivElement>(null);
     const initialMousePos = useRef({ x: 0, y: 0 });
     const initialMarkerPos = useRef({ x: 0, y: 0 });
     const [hasMoved, setHasMoved] = useState(false);
 
     useEffect(() => {
-        setPosition({ x: marker.x, y: marker.y });
-    }, [marker.x, marker.y]);
+        setCurrentPosition({ x: position.x, y: position.y });
+    }, [position.x, position.y]);
 
     const handleMouseDown = (e: React.MouseEvent) => {
         // only start dragging with left mouse button
-        if (!isEditable) return;
-        if (selectedTool !== TOOL.SELECT || (e as React.MouseEvent).button !== 0) return;
+        if (!draggable || e.button !== 0) {
+            return;
+        }
         e.stopPropagation();
         e.preventDefault();
 
         setIsDragging(true);
         initialMousePos.current = { x: e.clientX, y: e.clientY };
-        initialMarkerPos.current = { x: position.x, y: position.y };
+        initialMarkerPos.current = { x: currentPosition.x, y: currentPosition.y };
     };
 
     useEffect(() => {
@@ -55,7 +62,6 @@ export const MarkerPoint = ({
         const handleMouseMove = (e: MouseEvent) => {
             e.preventDefault();
             setHasMoved(true);
-            onClick();
 
             const deltaX = e.clientX - initialMousePos.current.x;
             const deltaY = e.clientY - initialMousePos.current.y;
@@ -64,25 +70,25 @@ export const MarkerPoint = ({
             let newY = initialMarkerPos.current.y + deltaY;
 
             const container = containerRef.current;
-            const markerSize = 24; // Approximate size of the pin icon
 
             if (container) {
                 const bounds = container.getBoundingClientRect();
 
                 // Clamp within container bounds
-                newX = Math.max(markerSize / 2, Math.min(newX, bounds.width - markerSize / 2));
-                newY = Math.max(markerSize, Math.min(newY, bounds.height));
+                newX = Math.max(width / 2, Math.min(newX, bounds.width - width / 2));
+                newY = Math.max(height, Math.min(newY, bounds.height));
             }
 
-            setPosition({ x: newX, y: newY });
+            setCurrentPosition({ x: newX, y: newY });
         };
 
         const handleMouseUp = () => {
             setIsDragging(false);
             setHasMoved(false);
 
-            if (position.x !== marker.x || position.y !== marker.y) {
-                onDragEnd(position.x, position.y);
+            if (currentPosition.x !== position.x || currentPosition.y !== position.y) {
+                onClick();
+                onDragEnd(currentPosition.x, currentPosition.y);
             }
         };
 
@@ -98,7 +104,7 @@ export const MarkerPoint = ({
             document.removeEventListener("mouseup", handleMouseUp);
             document.body.style.cursor = previousCursor;
         };
-    }, [isDragging, position.x, position.y, marker.x, marker.y, onDragEnd]);
+    }, [isDragging, currentPosition.x, currentPosition.y, position.x, position.y, onDragEnd]);
 
     const handleClick = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -107,18 +113,17 @@ export const MarkerPoint = ({
         }
     };
 
-    const iconSrc = `/icons/marker-${isSelected ? "selected" : "unselected"}.svg`;
-    const icon = <img src={iconSrc} alt="Marker" className="h-6" />;
-
     return (
         <div
             ref={markerRef}
-            className={`absolute transition-transform duration-200 leading-none ${
-                isDragging ? "scale-110 z-50" : isSelected ? "scale-105 z-40" : "z-30"
-            } ${selectedTool === TOOL.SELECT ? "hover:scale-110" : ""}`}
+            className={`absolute flex items-center justify-center transition-transform duration-200 leading-none
+                ${isSelected ? "scale-105 z-40" : "z-30"}
+            `}
             style={{
-                left: `${position.x}px`,
-                top: `${position.y}px`,
+                height: height,
+                width: width,
+                left: `${currentPosition.x}px`,
+                top: `${currentPosition.y}px`,
                 transform: "translate(-50%, -100%)",
                 userSelect: "none",
                 cursor: hasMoved ? "grabbing" : "pointer",
@@ -126,19 +131,9 @@ export const MarkerPoint = ({
             onMouseDown={handleMouseDown}
             onClick={handleClick}
         >
-            {hasMoved ? (
-                icon
-            ) : (
-                <Tooltip
-                    placement="top"
-                    title={marker.dataSetInfoId}
-                    align={{
-                        offset: [0, 0], // move tooltip closer to the element (negative = upward)
-                    }}
-                >
-                    {icon}
-                </Tooltip>
-            )}
+            {render?.({ isSelected, isDragging, hasMoved }) ?? <span>📌</span>}
         </div>
     );
 };
+
+export default Marker;
