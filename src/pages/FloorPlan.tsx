@@ -3,6 +3,7 @@ import { useState } from "react";
 import FloorDrawer from "../component/floor-plan/FloorDrawer";
 import FloorPlanModal from "../component/floor-plan/FloorPlanModal";
 import MarkerFilterModal from "../component/floor-plan/MarkerFilterModal";
+import { TOOL } from "../constant";
 import useDrawerVisibility from "../hook/useDrawerVisibility";
 import { DrawerVisibilityProvider } from "../store/context/DrawerVisibilityContext";
 import type { IFloor, IFloorPlanArea, ITool } from "../types/floorPlan";
@@ -10,52 +11,64 @@ import type { IFloor, IFloorPlanArea, ITool } from "../types/floorPlan";
 const FloorPlan = () => {
     const modal = useDrawerVisibility();
     const filterModal = useDrawerVisibility();
-    const drawer = useDrawerVisibility();
-    const [selectedTool, setSelectedTool] = useState<ITool>("select");
-    const [selectedArea, setSelectedArea] = useState<IFloorPlanArea | undefined | null>(undefined);
+    const floorModal = useDrawerVisibility();
+    const [selectedTool, setSelectedTool] = useState<ITool>(TOOL.SELECT);
+    const [selectedMarker, setSelectedMarker] = useState<IFloorPlanArea | undefined | null>(
+        undefined
+    );
     const [selectedFloorLevelId, setSelectedFloorLevelId] = useState<string | undefined>(undefined);
     const [refetch, setRefetch] = useState(false);
-    const [originalDataSet, setOriginalDataSet] = useState<any>(null);
-    const [modalDataSet, setModalDataSet] = useState<IFloor | undefined | null>(undefined);
-    const [drawerDataSet, setDrawerDataSet] = useState<any>(undefined);
-    const [isShowAllMarksVisible, setIsShowAllMarksVisible] = useState(false);
-    const [dataSetInfo, setDataSetInfo] = useState<any>();
-    const [dataSetFilter, setDataSetFilter] = useState<any[] | undefined | null>();
+    const [floorPlanUnmodifiedCopyDataset, setFloorPlanUnmodifiedCopyDataset] = useState<any>(null);
+    const [floorPlanDataset, setFloorPlanDataset] = useState<IFloor | undefined | null>(undefined);
+    const [floorDataset, setFloorDataset] = useState<any>(undefined);
+    const [stallInfoDataset, setStallInfoDataset] = useState<any>();
+    const [filterDataset, setFilterDataset] = useState<any[] | undefined | null>();
+    const [newlyAddedMarker, setNewlyAddedMarker] = useState<IFloorPlanArea | undefined | null>(
+        undefined
+    );
 
     return (
         <DrawerVisibilityProvider
             value={{
                 filterModal: {
                     ...filterModal,
-                    dataSet: { value: dataSetFilter, setValue: setDataSetFilter },
+                    dataSet: { value: filterDataset, setValue: setFilterDataset },
                     form: Form.useForm()[0],
                 },
-                modal: {
+                floorPlanPage: {
                     ...modal,
-                    dataSet: { value: modalDataSet, setValue: setModalDataSet },
-                    originalDataSet: { value: originalDataSet, setValue: setOriginalDataSet },
+                    dataset: {
+                        floorPlan: {
+                            value: floorPlanDataset,
+                            setValue: setFloorPlanDataset,
+                        },
+                        floorPlanUnmodifiedCopy: {
+                            value: floorPlanUnmodifiedCopyDataset,
+                            setValue: setFloorPlanUnmodifiedCopyDataset,
+                        },
+                        stallInfo: { value: stallInfoDataset, setValue: setStallInfoDataset },
+                    },
                     selectedTool: { value: selectedTool, setValue: setSelectedTool },
-                    selectedArea: {
-                        value: selectedArea,
-                        setValue: setSelectedArea,
+                    selectedMarker: {
+                        value: selectedMarker,
+                        setValue: setSelectedMarker,
                     },
                     selectedFloorLevelId: {
                         value: selectedFloorLevelId,
                         setValue: setSelectedFloorLevelId,
                     },
-                    showAllMarks: {
-                        visible: isShowAllMarksVisible,
-                        setVisible: setIsShowAllMarksVisible,
-                    },
                     form: {
-                        dataSet: Form.useForm()[0],
-                        dataSetInfo: Form.useForm()[0],
+                        datasetId: Form.useForm()[0],
+                        stallInfo: Form.useForm()[0],
                     },
-                    dataSetInfo: { value: dataSetInfo, setValue: setDataSetInfo },
+                    newlyAddedMarker: {
+                        value: newlyAddedMarker,
+                        setValue: setNewlyAddedMarker,
+                    },
                 },
-                drawer: {
-                    ...drawer,
-                    dataSet: { value: drawerDataSet, setValue: setDrawerDataSet },
+                floorModal: {
+                    ...floorModal,
+                    dataSet: { value: floorDataset, setValue: setFloorDataset },
                     refetch: { value: refetch, setValue: setRefetch },
                 },
             }}

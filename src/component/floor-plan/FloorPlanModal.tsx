@@ -1,20 +1,25 @@
+import { CheckCircleFilled, MoreOutlined } from "@ant-design/icons";
 import {
-    CheckCircleFilled,
-    DeleteOutlined,
-    DownOutlined,
-    EditOutlined,
-    PlusOutlined,
-} from "@ant-design/icons";
-import { Button, Card, Col, Dropdown, message, Modal, Row, Select, type MenuProps } from "antd";
+    Button as ButtonAntd,
+    Col,
+    Dropdown,
+    message,
+    Modal,
+    Row,
+    Select,
+    type MenuProps,
+} from "antd";
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useDeleteFloor } from "../../api/hooks/useDeleteFloor";
 import { useGetFloorByLevelId } from "../../api/hooks/useGetFloorByLevelId";
 import { useGetLandmarkById } from "../../api/hooks/useGetLandmarkById";
+import { TOOL } from "../../constant";
 import DrawerVisibilityContext from "../../store/context/DrawerVisibilityContext";
-import AreaDetails from "./AreaDetails";
-import DatasetInfoDetails from "./DatasetInfoDetails";
+import { Button } from "../ui/button";
 import FloorPlandEditor from "./FloorPlanEditor";
+import StallInformation from "./StallInformation";
 
 interface FloorOption {
     value: string;
@@ -31,9 +36,8 @@ const FloorPlanModal = () => {
     const { handleGetLandmarkById, loading: loadingGetLandmarkById } = useGetLandmarkById();
     const { handleGetFloorByLevelId, loading: loadingGetFloorByLevelId } = useGetFloorByLevelId();
     const { handleDeleteFloor } = useDeleteFloor();
-    const { modal, drawer } = useContext(DrawerVisibilityContext);
+    const { floorPlanPage, floorModal } = useContext(DrawerVisibilityContext);
     const [floorOptions, setFloorOptions] = useState<FloorOption[]>([]);
-    const [modalLoading, setModalLoading] = useState(false);
     const loading = loadingGetLandmarkById || loadingGetFloorByLevelId;
 
     const items: MenuProps["items"] = [
@@ -41,17 +45,16 @@ const FloorPlanModal = () => {
             key: "add",
             label: "Add",
             onClick: () => {
-                drawer.add.setVisible(true);
+                floorModal.add.setVisible(true);
             },
-            icon: <PlusOutlined className="!text-blue-500" />,
         },
         {
             key: "edit",
             label: "Edit",
             onClick: () => {
-                drawer.edit.setVisible(true);
+                floorModal.edit.setVisible(true);
             },
-            icon: <EditOutlined className="!text-blue-500" />,
+            disabled: !floorPlanPage.selectedFloorLevelId.value,
         },
         {
             key: "delete",
@@ -67,13 +70,13 @@ const FloorPlanModal = () => {
                     ),
                     onOk: async () => {
                         try {
-                            if (!id || !modal.dataSet.value?.id) {
+                            if (!id || !floorPlanPage.dataset.floorPlan.value?.id) {
                                 return;
                             }
 
                             const resp = await handleDeleteFloor({
                                 landmarkId: id,
-                                id: modal.dataSet.value?.id,
+                                id: floorPlanPage.dataset.floorPlan.value?.id,
                             });
 
                             if (!resp) {
@@ -85,13 +88,16 @@ const FloorPlanModal = () => {
                                 icon: <CheckCircleFilled />,
                                 content: "Floor was deleted successfully!",
                             });
-                            drawer.refetch.setValue((prev) => !prev);
-                            modal.edit.setVisible(false);
-                            modal.selectedTool.setValue("select");
-                            modal.form.dataSet.resetFields();
-                            modal.selectedArea.setValue(null);
-                            modal.dataSet.setValue(null);
-                            modal.originalDataSet.setValue(null);
+
+                            floorModal.refetch.setValue((prev) => !prev);
+                            floorPlanPage.edit.setVisible(false);
+                            floorPlanPage.selectedTool.setValue(TOOL.SELECT);
+                            floorPlanPage.selectedMarker.setValue(null);
+                            floorPlanPage.form.datasetId.resetFields();
+                            floorPlanPage.form.stallInfo.resetFields();
+                            floorPlanPage.dataset.floorPlan.setValue(null);
+                            floorPlanPage.dataset.floorPlanUnmodifiedCopy.setValue(null);
+                            floorPlanPage.dataset.stallInfo.setValue(null);
                             return;
                         } catch (error) {
                             messageApi.open({
@@ -104,18 +110,17 @@ const FloorPlanModal = () => {
                     okType: "danger",
                 });
             },
-            icon: <DeleteOutlined className="!text-red-500" />,
+            disabled: !floorPlanPage.selectedFloorLevelId.value,
         },
     ];
 
     useEffect(() => {
-        let isMounted = true; // flag for mount state
+        let isMounted = true;
 
         const fetch = async () => {
             if (!id) {
                 return;
             }
-            setModalLoading(true);
 
             try {
                 const resp = await handleGetLandmarkById(id);
@@ -141,7 +146,7 @@ const FloorPlanModal = () => {
                     const firstFloorId = options[0].value;
 
                     if (isMounted) {
-                        modal.selectedFloorLevelId.setValue(firstFloorId);
+                        floorPlanPage.selectedFloorLevelId.setValue(firstFloorId);
                     }
 
                     const resp = await handleGetFloorByLevelId({
@@ -153,13 +158,15 @@ const FloorPlanModal = () => {
                     }
 
                     if (isMounted) {
-                        modal.dataSet.setValue(resp.data.getFloorByLevelId);
-                        modal.originalDataSet.setValue(resp.data.getFloorByLevelId);
+                        floorPlanPage.dataset.floorPlan.setValue(resp.data.getFloorByLevelId);
+                        floorPlanPage.dataset.floorPlanUnmodifiedCopy.setValue(
+                            resp.data.getFloorByLevelId
+                        );
                     }
                 } else {
                     if (isMounted) {
-                        modal.selectedFloorLevelId.setValue(undefined);
-                        modal.dataSet.setValue(null);
+                        floorPlanPage.selectedFloorLevelId.setValue(undefined);
+                        floorPlanPage.dataset.floorPlan.setValue(null);
                     }
                 }
             } catch (err: any) {
@@ -167,29 +174,19 @@ const FloorPlanModal = () => {
                     return;
                 }
 
-                // Ignore AbortErrors safely
-                if (err.name === "AbortError") {
-                    return;
-                }
-
                 messageApi.open({
                     type: "error",
                     content: err.message || "Failed to get Landmark!",
                 });
-            } finally {
-                if (isMounted) {
-                    setModalLoading(false);
-                }
             }
         };
 
         fetch();
 
         return () => {
-            // prevent state updates after unmount
             isMounted = false;
         };
-    }, [id, drawer.refetch.value]);
+    }, [id, floorModal.refetch.value]);
 
     const onChangeSelect = useCallback(
         async (val: any) => {
@@ -197,13 +194,12 @@ const FloorPlanModal = () => {
                 return;
             }
 
-            modal.edit.setVisible(false);
-            modal.selectedArea.setValue(null);
-            modal.form.dataSet.resetFields();
-            modal.form.dataSetInfo.resetFields();
-            modal.dataSetInfo.setValue(null);
-
-            modal.selectedFloorLevelId.setValue(val);
+            floorPlanPage.edit.setVisible(false);
+            floorPlanPage.selectedMarker.setValue(null);
+            floorPlanPage.form.datasetId.resetFields();
+            floorPlanPage.form.stallInfo.resetFields();
+            floorPlanPage.dataset.stallInfo.setValue(null);
+            floorPlanPage.selectedFloorLevelId.setValue(val);
 
             if (id) {
                 const resp = await handleGetFloorByLevelId({
@@ -211,27 +207,18 @@ const FloorPlanModal = () => {
                 });
 
                 if (resp) {
-                    modal.dataSet.setValue(resp.data.getFloorByLevelId);
-                    modal.originalDataSet.setValue(resp.data.getFloorByLevelId);
+                    floorPlanPage.dataset.floorPlan.setValue(resp.data.getFloorByLevelId);
+                    floorPlanPage.dataset.floorPlanUnmodifiedCopy.setValue(
+                        resp.data.getFloorByLevelId
+                    );
                 }
             }
         },
         [id]
     );
 
-    // const handleResetStates = () => {
-    //     modal.edit.setVisible(false);
-    //     modal.selectedArea.setValue(null);
-    //     modal.selectedTool.setValue("select");
-    //     modal.dataSet.setValue(null);
-    //     modal.originalDataSet.setValue(null);
-    //     modal.form.dataSet.resetFields();
-    //     modal.form.dataSetInfo.resetFields();
-    //     modal.dataSetInfo.setValue(null);
-    // };
-
     const onClose = () => {
-        if (!modal.selectedFloorLevelId.value || !modal.edit.visible) {
+        if (!floorPlanPage.selectedFloorLevelId.value || !floorPlanPage.edit.visible) {
             navigate("/");
             return;
         }
@@ -255,51 +242,49 @@ const FloorPlanModal = () => {
         <>
             {contextHolderMessage}
             {contextHolderModal}
-            <div className="min-h-screen !p-6 !space-y-6">
-                <Button onClick={onClose}>Back to maps</Button>
-                <Card
-                    title={`Floor Plan : ${name}`}
-                    variant="outlined"
-                    style={{ width: "100%" }}
-                    loading={modalLoading}
-                >
-                    <Row gutter={16}>
-                        <Col span={17}>
-                            <FloorPlandEditor loading={loading} />
-                        </Col>
-                        <Col span={7}>
-                            <div className="!space-y-4">
-                                <div className="flex gap-x-4">
-                                    <Select
-                                        placeholder="Select Floor Level"
-                                        style={{ width: 160 }}
-                                        value={modal.selectedFloorLevelId.value}
-                                        onChange={onChangeSelect}
-                                        options={floorOptions}
-                                    />
-                                    <Dropdown
-                                        menu={{
-                                            items: modal.selectedFloorLevelId.value
-                                                ? items
-                                                : items.filter((item) => item?.key === "add"),
-                                        }}
-                                        placement="bottom"
-                                    >
-                                        <Button type="primary">
-                                            Floor Actions
-                                            <DownOutlined />
-                                        </Button>
-                                    </Dropdown>
-                                </div>
-                                {modal.edit.visible ? (
-                                    <AreaDetails loading={loading} />
-                                ) : (
-                                    <DatasetInfoDetails />
-                                )}
-                            </div>
-                        </Col>
-                    </Row>
-                </Card>
+            <div className="min-h-screen !p-6 !space-y-6 bg-slate-50">
+                <Row gutter={[16, 24]}>
+                    <Col span={17}>
+                        <div className="h-full flex items-center gap-x-6">
+                            <Button
+                                onClick={onClose}
+                                className="h-auto w-auto !p-2 text-white bg-black rounded-[100%] cursor-pointer hover:opacity-80"
+                                variant={"link"}
+                            >
+                                <ArrowLeft strokeWidth={3} />
+                            </Button>
+                            <p className="font-bold text-xl uppercase">
+                                Floor Plan : <span className="italic">{name}</span>
+                            </p>
+                        </div>
+                    </Col>
+                    <Col span={7}>
+                        <div className="h-full flex items-center gap-x-4">
+                            <Select
+                                placeholder="Select Floor Level"
+                                value={floorPlanPage.selectedFloorLevelId.value}
+                                onChange={onChangeSelect}
+                                options={floorOptions}
+                            />
+                            <Dropdown
+                                menu={{ items }}
+                                placement="bottom"
+                                trigger={["click"]}
+                                overlayClassName="!min-w-40"
+                            >
+                                <ButtonAntd type="text">
+                                    <MoreOutlined style={{ fontSize: 30, strokeWidth: 10 }} />
+                                </ButtonAntd>
+                            </Dropdown>
+                        </div>
+                    </Col>
+                    <Col span={17}>
+                        <FloorPlandEditor loading={loading} />
+                    </Col>
+                    <Col span={7}>
+                        <StallInformation loading={loading} />
+                    </Col>
+                </Row>
             </div>
         </>
     );

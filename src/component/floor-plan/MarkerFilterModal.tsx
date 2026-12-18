@@ -1,5 +1,5 @@
-import { DeleteOutlined, FilterOutlined, PlusCircleFilled } from "@ant-design/icons";
-import { Button, Divider, Form, Modal, Select } from "antd";
+import { DeleteOutlined } from "@ant-design/icons";
+import { Button, Form, Modal, Select } from "antd";
 import React, { useContext, useEffect, useState } from "react";
 import { useGetDatasetAttributeOptions } from "../../api/hooks/useGetDatasetAttributeOptions";
 import { useGetDatasetHeaders } from "../../api/hooks/useGetDatasetHeaders";
@@ -8,7 +8,7 @@ import DrawerVisibilityContext from "../../store/context/DrawerVisibilityContext
 import type { IFloorPlanArea, IMarkerFilter } from "../../types/floorPlan";
 
 const MarkerFilter = () => {
-    const { filterModal, modal } = useContext(DrawerVisibilityContext);
+    const { filterModal, floorPlanPage } = useContext(DrawerVisibilityContext);
     const { handleGetDatasetInfo } = useGetDatasetInfo();
     const { handleGetDatasetHeaders, loading: loadingGetDatasetHeaders } = useGetDatasetHeaders();
     const { handleGetAttributeOptions, loading: loadingGetAttributeOptions } =
@@ -21,7 +21,7 @@ const MarkerFilter = () => {
 
     useEffect(() => {
         const fetch = async () => {
-            if (!(modal.dataSet.value?.dataSetId && filterModal.view.visible)) {
+            if (!(floorPlanPage.dataset.floorPlan.value?.dataSetId && filterModal.view.visible)) {
                 return;
             }
 
@@ -29,7 +29,7 @@ const MarkerFilter = () => {
             setSavedFormValues(filterModal.form.getFieldsValue());
 
             const respHeaders = await handleGetDatasetHeaders({
-                getDatasetInfoHeadersId: modal.dataSet.value?.dataSetId,
+                getDatasetInfoHeadersId: floorPlanPage.dataset.floorPlan.value?.dataSetId,
             });
 
             const options =
@@ -42,7 +42,7 @@ const MarkerFilter = () => {
         };
 
         fetch();
-    }, [filterModal.view.visible, modal.dataSet.value?.dataSetId]);
+    }, [filterModal.view.visible, floorPlanPage.dataset.floorPlan.value?.dataSetId]);
 
     useEffect(() => {
         /* Preloads attribute options for already-selected filters (e.g. restoring state) */
@@ -55,12 +55,14 @@ const MarkerFilter = () => {
             const updatedMap: Record<number, { value: string; label: string }[]> = {};
 
             for (const [index, filter] of filters.entries()) {
-                if (!(filter?.attribute && modal.dataSet.value?.dataSetId)) continue;
+                if (!(filter?.attribute && floorPlanPage.dataset.floorPlan.value?.dataSetId))
+                    continue;
 
                 try {
                     const respAttribute = await handleGetAttributeOptions({
                         attributeName: filter.attribute,
-                        getDatasetAttributeOptionsId: modal.dataSet.value?.dataSetId,
+                        getDatasetAttributeOptionsId:
+                            floorPlanPage.dataset.floorPlan.value?.dataSetId,
                     });
 
                     const attributeOptions = (
@@ -83,7 +85,7 @@ const MarkerFilter = () => {
         };
 
         fetchAttributeOptions();
-    }, [filterModal.view.visible, modal.dataSet.value?.dataSetId]);
+    }, [filterModal.view.visible, floorPlanPage.dataset.floorPlan.value?.dataSetId]);
 
     const onClose = () => {
         // Restore saved form values when closing without applying
@@ -99,7 +101,12 @@ const MarkerFilter = () => {
     };
 
     const onFinish = async (values: { filter: IMarkerFilter[] }) => {
-        if (!(modal.dataSet.value?.dataSetId && modal.dataSet.value?.areas)) {
+        if (
+            !(
+                floorPlanPage.dataset.floorPlan.value?.dataSetId &&
+                floorPlanPage.dataset.floorPlan.value?.areas
+            )
+        ) {
             return;
         }
 
@@ -134,13 +141,13 @@ const MarkerFilter = () => {
             .filter(Boolean);
 
         const dataSetInfo = await handleGetDatasetInfo({
-            getDatasetInfoId: modal.dataSet.value?.dataSetId,
+            getDatasetInfoId: floorPlanPage.dataset.floorPlan.value?.dataSetId,
             args: {
                 advanced: filter,
                 andConditions: [
                     {
                         field: "id_primary",
-                        values: modal.dataSet.value?.areas.map(
+                        values: floorPlanPage.dataset.floorPlan.value?.areas.map(
                             (area: IFloorPlanArea) => area.dataSetInfoId
                         ),
                     },
@@ -152,12 +159,12 @@ const MarkerFilter = () => {
         filterModal.dataSet.setValue(filteredDataSet);
         if (
             !filteredDataSet?.some(
-                (data) => data.id_primary == modal.selectedArea.value?.dataSetInfoId
+                (data) => data.id_primary == floorPlanPage.selectedMarker.value?.dataSetInfoId
             )
         ) {
-            modal.form.dataSetInfo.resetFields();
-            modal.dataSetInfo.setValue(null);
-            modal.selectedArea.setValue(null);
+            floorPlanPage.form.stallInfo.resetFields();
+            floorPlanPage.dataset.stallInfo.setValue(null);
+            floorPlanPage.selectedMarker.setValue(null);
         }
 
         // Update saved values after successful apply
@@ -171,25 +178,22 @@ const MarkerFilter = () => {
             title="Filter"
             onCancel={onClose}
             footer={[
-                <Button
-                    key="clear"
-                    onClick={() => {
-                        filterModal.dataSet.setValue(null);
-                        filterModal.form.resetFields();
-                        setSavedFormValues(filterModal.form.getFieldsValue());
-                        filterModal.view.setVisible(false);
-                    }}
-                >
-                    Clear
-                </Button>,
-                <Button
-                    key="apply"
-                    type="primary"
-                    icon={<FilterOutlined />}
-                    onClick={() => filterModal.form.submit()}
-                >
-                    Apply
-                </Button>,
+                <div className="flex flex-col gap-y-2">
+                    <Button key="apply" type="primary" onClick={() => filterModal.form.submit()}>
+                        Apply Filters
+                    </Button>
+                    <Button
+                        key="clear"
+                        onClick={() => {
+                            filterModal.dataSet.setValue(null);
+                            filterModal.form.resetFields();
+                            setSavedFormValues(filterModal.form.getFieldsValue());
+                            filterModal.view.setVisible(false);
+                        }}
+                    >
+                        Clear Fields
+                    </Button>
+                </div>,
             ]}
             afterClose={onAfterClose}
             loading={loadingGetDatasetHeaders}
@@ -204,10 +208,11 @@ const MarkerFilter = () => {
                     {(fields, { add, remove }) => (
                         <>
                             <div className="max-h-[50vh] overflow-y-auto !pr-2">
-                                {fields.map(({ key, name }) => (
+                                {fields.map(({ key, name }, index) => (
                                     <React.Fragment key={key}>
                                         {fields.length > 1 && (
-                                            <Divider orientation="right">
+                                            <div className="flex justify-between items-center !mb-2">
+                                                <p>Condition {index + 1}</p>
                                                 <Button
                                                     type="text"
                                                     icon={
@@ -215,7 +220,7 @@ const MarkerFilter = () => {
                                                     }
                                                     onClick={() => remove(name)}
                                                 />
-                                            </Divider>
+                                            </div>
                                         )}
                                         <div className="grid grid-cols-[2fr_1fr] gap-x-4">
                                             <Form.Item
@@ -232,7 +237,10 @@ const MarkerFilter = () => {
                                                     placeholder="Select Attribute"
                                                     onChange={async (value) => {
                                                         /* Fetches attribute options when user selects a new attribute */
-                                                        if (!modal.dataSet.value?.dataSetId) {
+                                                        if (
+                                                            !floorPlanPage.dataset.floorPlan.value
+                                                                ?.dataSetId
+                                                        ) {
                                                             return;
                                                         }
 
@@ -240,7 +248,8 @@ const MarkerFilter = () => {
                                                             await handleGetAttributeOptions({
                                                                 attributeName: value,
                                                                 getDatasetAttributeOptionsId:
-                                                                    modal.dataSet.value?.dataSetId,
+                                                                    floorPlanPage.dataset.floorPlan
+                                                                        .value?.dataSetId,
                                                             });
 
                                                         const attributeOptions = (
@@ -311,14 +320,8 @@ const MarkerFilter = () => {
                                     </React.Fragment>
                                 ))}
                             </div>
-                            <Button
-                                className="!font-bold w-full !mt-3"
-                                type="link"
-                                icon={<PlusCircleFilled />}
-                                iconPosition="end"
-                                onClick={() => add()}
-                            >
-                                ADD CONDITION
+                            <Button type="link" onClick={() => add()}>
+                                Add Condition
                             </Button>
                         </>
                     )}

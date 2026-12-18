@@ -1,89 +1,97 @@
-import { Button, Card, Empty, message, Modal, Radio, Skeleton, Spin, Switch } from "antd";
-import type { CheckboxGroupProps } from "antd/es/checkbox";
+import { Button, Card, Empty, message, Modal, Skeleton, Spin, Tooltip } from "antd";
+import { Funnel, Pin, PinOff } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
-import { useSearchParams } from "react-router-dom";
-import { useUpdateFloorPlanWithAreas } from "../../api/hooks/useUpdateFloorPlanWithAreas";
-import { BUCKET_NAME, TEMP_ID_FORMAT } from "../../constant";
+import { MARKER_SIZE, MIME_TYPE, TEMP_ID_FORMAT, TOOL, type ITool } from "../../constant";
 import DrawerVisibilityContext from "../../store/context/DrawerVisibilityContext";
-import type { IFloorPlanArea } from "../../types/floorPlan";
-import customFileName from "../../utils/customFileName";
-import { removeTypename } from "../../utils/removeTypename";
+import type { IFloor, IFloorPlanArea } from "../../types/floorPlan";
 import { repositionOutOfBoundsMarkers } from "../../utils/repositionMarkers";
-import { supabase } from "../../utils/supabaseClient";
-import CustomActionButtons from "../CustomActionButtons";
-import FloorPlanUploader from "./FloorPlanUploader";
-import { MarkerPoint } from "./MarkerPoint";
+import Marker from "./Marker";
 
 pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
-const options: CheckboxGroupProps<string>["options"] = [
-    { label: "Select", value: "select" },
-    { label: "Marker", value: "mark" },
-];
-
 const FloorPlandEditor = ({ loading }: { loading: boolean }) => {
-    const [searchParams] = useSearchParams();
-    const id = searchParams.get("id");
-    const [messageApi, contextHolderMessage] = message.useMessage();
     const [modalAntd, contextHolderModal] = Modal.useModal();
-    const { modal, filterModal, drawer } = useContext(DrawerVisibilityContext);
-    const { handleUpdateFloorPlanWithAreas } = useUpdateFloorPlanWithAreas();
-    const containerRef = useRef<any>(null);
-    const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const [newFile, setNewFile] = useState<File | null>(null);
-    const [highlightMarkers, setHighlightMarkers] = useState(modal.showAllMarks.visible);
-    const highlightTimeoutRef = useRef<number | null>(null);
-    const [loadingSave, setLoadingSave] = useState(false);
+    const [messageApi, contextHolderMessage] = message.useMessage();
+    const { floorPlanPage, filterModal } = useContext(DrawerVisibilityContext);
     const [isFileLoaded, setIsFileLoaded] = useState(false);
-    const isPdf = (newFile?.type ?? modal.dataSet.value?.fileType) === "application/pdf";
+    const containerRef = useRef<any>(null);
+    const isPdf = floorPlanPage.dataset.floorPlan.value?.fileType === MIME_TYPE.PDF;
 
     useEffect(() => {
-        if (newFile && newFile?.type.startsWith("image/")) {
-            const url = URL.createObjectURL(newFile);
-            setImageUrl(url);
-
-            // Load the image to get its dimensions and reposition markers if needed
-            const img = new Image();
-            img.onload = () => {
-                const newWidth = img.width;
-                const newHeight = img.height;
-
-                // Reposition any out-of-bounds markers
-                modal.dataSet.setValue((prev) => {
-                    if (!prev || !prev.areas || prev.areas.length === 0) return prev;
-
-                    const repositionedAreas = repositionOutOfBoundsMarkers(
-                        prev.areas,
-                        newWidth,
-                        newHeight
-                    );
-
-                    return {
-                        ...prev,
-                        areas: repositionedAreas,
-                    };
-                });
-            };
-            img.src = url;
-
-            return () => URL.revokeObjectURL(url);
+        const presignedUrl = floorPlanPage.dataset.floorPlan.value?.presignedUrl;
+        if (
+            !presignedUrl ||
+            !floorPlanPage.dataset.floorPlan.value?.fileType?.startsWith("image/")
+        ) {
+            return;
         }
-    }, [newFile]);
 
-    const handleAddMarker = (marker: IFloorPlanArea) => {
-        modal.dataSet.setValue((prev) => {
+        setIsFileLoaded(true);
+        const img = new Image();
+        img.onload = () => {
+            const fileWidth = img.width;
+            const fileHeight = img.height;
+
+            floorPlanPage.dataset.floorPlan.setValue((prev) =>
+                repositionMarkers(prev, fileWidth, fileHeight)
+            );
+            floorPlanPage.dataset.floorPlanUnmodifiedCopy.setValue((prev) =>
+                repositionMarkers(prev, fileWidth, fileHeight)
+            );
+        };
+
+        img.onerror = () => {
+            messageApi.open({
+                type: "error",
+                content: "Failed to load floor plan file!",
+            });
+        };
+
+        img.src = presignedUrl;
+        setIsFileLoaded(false);
+    }, [floorPlanPage.dataset.floorPlan.value?.presignedUrl]);
+
+    const repositionMarkers = (
+        prev: IFloor | null | undefined,
+        fileWidth: number,
+        fileHeight: number
+    ): IFloor | null | undefined => {
+        if (!prev?.areas?.length) {
+            return prev;
+        }
+
+        return {
+            ...prev,
+            areas: repositionOutOfBoundsMarkers(
+                prev.areas,
+                fileWidth,
+                fileHeight,
+                MARKER_SIZE.width,
+                MARKER_SIZE.height
+            ),
+        };
+    };
+
+    const handleAddMarker = (
+        marker: IFloorPlanArea,
+        recentlyCreatedMarker: IFloorPlanArea | undefined | null
+    ) => {
+        floorPlanPage.dataset.floorPlan.setValue((prev) => {
             if (!prev) return prev;
 
             return {
                 ...prev,
-                areas: [...(prev.areas ?? []), marker],
+                areas: [
+                    ...(prev.areas ?? []).filter((area) => area.id !== recentlyCreatedMarker?.id),
+                    marker,
+                ],
             };
         });
     };
 
     const handleUpdateMarker = (updatedMarker: IFloorPlanArea) => {
-        modal.dataSet.setValue((prev) => {
+        floorPlanPage.dataset.floorPlan.setValue((prev) => {
             if (!prev) return prev;
 
             return {
@@ -91,10 +99,11 @@ const FloorPlandEditor = ({ loading }: { loading: boolean }) => {
                 areas: prev.areas?.map((m) => (m.id === updatedMarker.id ? updatedMarker : m)),
             };
         });
+        floorPlanPage.selectedMarker.setValue(updatedMarker);
     };
 
     const handleMarkerDragEnd = (markerId: string, x: number, y: number) => {
-        const marker = modal.dataSet.value?.areas?.find((m) => m.id === markerId);
+        const marker = floorPlanPage.dataset.floorPlan.value?.areas?.find((m) => m.id === markerId);
 
         if (marker) {
             handleUpdateMarker({ ...marker, x, y });
@@ -105,16 +114,14 @@ const FloorPlandEditor = ({ loading }: { loading: boolean }) => {
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect) return;
 
-        if (modal.selectedTool.value === "mark") {
-            const markerSize = 24; // approximate size of your marker icon
-
-            // Get click position relative to container
+        if (floorPlanPage.selectedTool.value === TOOL.MARKER) {
+            /* Get click position relative to container */
             let x = e.clientX - rect.left;
             let y = e.clientY - rect.top;
 
-            // Clamp to container bounds
-            x = Math.max(markerSize / 2, Math.min(x, rect.width - markerSize / 2));
-            y = Math.max(markerSize, Math.min(y, rect.height));
+            /* Clamp to container bounds */
+            x = Math.max(MARKER_SIZE.width / 2, Math.min(x, rect.width - MARKER_SIZE.width / 2));
+            y = Math.max(MARKER_SIZE.height, Math.min(y, rect.height));
 
             const newMarker = {
                 id: `${TEMP_ID_FORMAT}${Date.now().toString()}`,
@@ -123,115 +130,28 @@ const FloorPlandEditor = ({ loading }: { loading: boolean }) => {
                 dataSetInfoId: "",
             };
 
-            handleAddMarker(newMarker);
-            modal.form.dataSet.resetFields();
-            modal.selectedArea.setValue(newMarker);
-            modal.selectedTool.setValue("select");
+            handleAddMarker(newMarker, floorPlanPage.newlyAddedMarker.value);
+            floorPlanPage.newlyAddedMarker.setValue(newMarker);
+            floorPlanPage.selectedMarker.setValue(newMarker);
         } else {
-            // Highlight all markers when clicking on open area
-            setHighlightMarkers(true);
-            modal.selectedArea.setValue(null);
-            modal.form.dataSet.resetFields();
-            modal.form.dataSetInfo.resetFields();
-            modal.dataSetInfo.setValue(null);
-
-            if (highlightTimeoutRef.current) {
-                clearTimeout(highlightTimeoutRef.current);
+            if (floorPlanPage.edit.visible) {
+                return;
             }
-            highlightTimeoutRef.current = window.setTimeout(() => {
-                if (!modal.showAllMarks.visible && !modal.edit.visible) {
-                    setHighlightMarkers(false);
-                }
-            }, 2000);
+            floorPlanPage.selectedMarker.setValue(null);
+            floorPlanPage.form.datasetId.resetFields();
+            floorPlanPage.form.stallInfo.resetFields();
+            floorPlanPage.dataset.stallInfo.setValue(null);
         }
     };
 
-    const onCancel = () => {
-        modalAntd.confirm({
-            title: "Confirm Discard",
-            content: (
-                <>
-                    <p>Are you sure you want to discard changes?</p>
-                    <p>This action cannot be undone.</p>
-                </>
-            ),
-            onOk: () => {
-                setNewFile(null);
-                modal.dataSet.setValue(modal.originalDataSet.value);
-                modal.edit.setVisible(false);
-                modal.selectedArea.setValue(null);
-                modal.selectedTool.setValue("select");
-                modal.form.dataSet.resetFields();
-                setHighlightMarkers(modal.showAllMarks.visible);
-            },
-            okText: "YES",
+    const filters = filterModal.form.getFieldValue("filter") || [];
+    const hasFiltersWithValue =
+        Array.isArray(filters) &&
+        filters.some((f) => {
+            if (!f) return false;
+            /* exclude "operator" field for checking of form list */
+            return Object.entries(f).some(([key, val]) => key !== "operator" && !!val);
         });
-    };
-
-    const onSave = async () => {
-        if (!id) {
-            return;
-        }
-
-        setLoadingSave(true);
-
-        try {
-            let uploadedFile: any;
-            if (newFile) {
-                const { data, error } = await supabase.storage
-                    .from(BUCKET_NAME.documents)
-                    .upload(customFileName(newFile as any), newFile as any, {
-                        cacheControl: "3600",
-                        upsert: true,
-                    });
-
-                if (error) {
-                    return;
-                }
-
-                uploadedFile = data;
-            }
-
-            const removeTempIdAreas = modal.dataSet.value?.areas?.map((area) => {
-                const isTempId = typeof area.id === "string" && area.id.startsWith(TEMP_ID_FORMAT);
-
-                return {
-                    ...area,
-                    id: isTempId ? undefined : area.id,
-                };
-            });
-
-            await handleUpdateFloorPlanWithAreas({
-                id: modal.dataSet.value?.id,
-                fileName: newFile ? newFile?.name : modal.dataSet.value?.fileName || "",
-                fileType: newFile ? newFile?.type : modal.dataSet.value?.fileType || "",
-                filePath: newFile ? uploadedFile?.fullPath : modal.dataSet.value?.filePath,
-                areas: removeTypename(removeTempIdAreas) || [],
-            });
-
-            messageApi.open({
-                type: "success",
-                content: "Floor plan update successfully!",
-            });
-
-            drawer.refetch.setValue((prev) => !prev);
-            modal.form.dataSet.resetFields();
-            modal.selectedArea.setValue(null);
-            modal.originalDataSet.setValue(modal.dataSet.value);
-            modal.edit.setVisible(false);
-            modal.selectedTool.setValue("select");
-            modal.form.dataSetInfo.resetFields();
-            modal.dataSetInfo.setValue(null);
-            setHighlightMarkers(modal.showAllMarks.visible);
-        } catch (err) {
-            messageApi.open({
-                type: "error",
-                content: err instanceof Error ? err.message : String(err),
-            });
-        } finally {
-            setLoadingSave(false);
-        }
-    };
 
     return (
         <>
@@ -242,206 +162,258 @@ const FloorPlandEditor = ({ loading }: { loading: boolean }) => {
                     loading ? (
                         <Skeleton.Input active size="small" style={{ width: 200 }} />
                     ) : (
-                        modal.dataSet.value?.name ?? ""
+                        floorPlanPage.dataset.floorPlan.value?.name ?? ""
                     )
                 }
                 variant="outlined"
                 style={{ width: "100%" }}
                 extra={
                     <div className="flex items-center gap-x-4">
-                        {!modal.edit.visible && modal.selectedFloorLevelId.value && (
-                            <Button onClick={() => filterModal.view.setVisible(true)}>
-                                Filter
-                            </Button>
-                        )}
-                        {!modal.edit.visible && modal.selectedFloorLevelId.value && (
-                            <Switch
-                                value={modal.showAllMarks.visible}
-                                onChange={(checked: boolean) => {
-                                    modal.showAllMarks.setVisible(checked);
-                                    setHighlightMarkers(checked);
-                                }}
-                            />
-                        )}
-                        {modal.edit.visible && modal.selectedFloorLevelId.value && (
-                            <>
-                                <Button onClick={onCancel}>Cancel</Button>
-                                <Button type="primary" onClick={onSave} loading={loadingSave}>
-                                    Save
-                                </Button>
-                            </>
-                        )}
-                        <CustomActionButtons
-                            actions={
-                                !modal.edit.visible && modal.selectedFloorLevelId.value
-                                    ? ["edit"]
-                                    : []
+                        <Button
+                            style={{ position: "relative" }}
+                            type="text"
+                            onClick={() => filterModal.view.setVisible(true)}
+                            disabled={
+                                !floorPlanPage.selectedFloorLevelId.value ||
+                                floorPlanPage.edit.visible ||
+                                floorPlanPage.selectedTool.value === TOOL.MARKER ||
+                                floorPlanPage.dataset.floorPlan.value?.areas?.length === 0
                             }
-                            handleEdit={() => {
-                                modal.edit.setVisible(true);
-                                setHighlightMarkers(true);
+                        >
+                            {hasFiltersWithValue && (
+                                <div className="absolute top-0 right-2 h-2 w-2 bg-red-600 rounded-full" />
+                            )}
+                            <Funnel size={18} />
+                        </Button>
+                        <Button
+                            type="text"
+                            onClick={() => {
+                                const isMarkerTool =
+                                    floorPlanPage.selectedTool.value === TOOL.MARKER;
+
+                                const resetModalState = (nextTool: ITool) => {
+                                    floorPlanPage.dataset.floorPlan.setValue(
+                                        floorPlanPage.dataset.floorPlanUnmodifiedCopy.value
+                                    );
+                                    floorPlanPage.edit.setVisible(false);
+                                    floorPlanPage.selectedMarker.setValue(null);
+                                    floorPlanPage.selectedTool.setValue(nextTool);
+                                    floorPlanPage.form.datasetId.resetFields();
+                                    floorPlanPage.form.stallInfo.resetFields();
+                                    floorPlanPage.dataset.stallInfo.setValue(null);
+                                    floorPlanPage.newlyAddedMarker.setValue(null);
+                                };
+
+                                if (isMarkerTool) {
+                                    modalAntd.confirm({
+                                        title: "Confirm Discard",
+                                        content: (
+                                            <>
+                                                <p>Are you sure you want to discard changes?</p>
+                                                <p>This action cannot be undone.</p>
+                                            </>
+                                        ),
+                                        onOk: () => {
+                                            resetModalState(TOOL.SELECT);
+                                        },
+                                        okText: "YES",
+                                    });
+                                } else {
+                                    resetModalState(TOOL.MARKER);
+                                }
+
                                 filterModal.dataSet.setValue(null);
                                 filterModal.form.resetFields();
                             }}
-                        />
+                            disabled={
+                                !floorPlanPage.selectedFloorLevelId.value ||
+                                floorPlanPage.edit.visible
+                            }
+                        >
+                            {floorPlanPage.selectedTool.value === TOOL.MARKER ? (
+                                <Pin size={18} />
+                            ) : (
+                                <PinOff size={18} />
+                            )}
+                        </Button>
                     </div>
                 }
                 loading={loading}
             >
-                <div className="!space-y-4">
-                    {modal.edit.visible && (
-                        <div className="flex justify-between items-center !p-6 rounded-lg bg-gray-100">
-                            <div>
-                                {(modal.dataSet.value?.presignedUrl || newFile) && (
-                                    <Radio.Group
-                                        block
-                                        options={options}
-                                        defaultValue="select"
-                                        optionType="button"
-                                        buttonStyle="solid"
-                                        onChange={(e) =>
-                                            modal.selectedTool.setValue(e.target.value)
+                <div className="h-[calc(100vh-13.5625rem)] flex justify-center items-center bg-gray-100! rounded-lg border-2 border-slate-800 shadow-lg overflow-auto">
+                    <div
+                        className="relative max-w-full max-h-full"
+                        onClick={handleCanvasClick}
+                        style={{
+                            cursor:
+                                floorPlanPage.selectedTool.value === TOOL.MARKER
+                                    ? "crosshair"
+                                    : "default",
+                        }}
+                    >
+                        {!floorPlanPage.dataset.floorPlan.value?.presignedUrl ? (
+                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                        ) : (
+                            <>
+                                {isPdf ? (
+                                    <div ref={containerRef}>
+                                        <Document
+                                            key={
+                                                floorPlanPage.dataset.floorPlan.value?.presignedUrl
+                                            }
+                                            loading={<Spin />}
+                                            file={
+                                                floorPlanPage.dataset.floorPlan.value?.presignedUrl
+                                            }
+                                            onLoadSuccess={() => {
+                                                setIsFileLoaded(true);
+                                            }}
+                                            onLoadError={() => {
+                                                messageApi.open({
+                                                    type: "error",
+                                                    content: "Failed to load floor plan file!",
+                                                });
+                                            }}
+                                            className="block"
+                                        >
+                                            <Page
+                                                pageNumber={1}
+                                                renderTextLayer={false}
+                                                renderAnnotationLayer={false}
+                                                className="max-w-full bg-gray-100!"
+                                                onLoadSuccess={(page) => {
+                                                    // Reposition markers when PDF page loads with new dimensions
+                                                    const viewport = page.getViewport({
+                                                        scale: 1,
+                                                    });
+                                                    const fileWidth = viewport.width;
+                                                    const fileHeight = viewport.height;
+
+                                                    floorPlanPage.dataset.floorPlan.setValue(
+                                                        (prev) =>
+                                                            repositionMarkers(
+                                                                prev,
+                                                                fileWidth,
+                                                                fileHeight
+                                                            )
+                                                    );
+                                                    floorPlanPage.dataset.floorPlanUnmodifiedCopy.setValue(
+                                                        (prev) =>
+                                                            repositionMarkers(
+                                                                prev,
+                                                                fileWidth,
+                                                                fileHeight
+                                                            )
+                                                    );
+                                                }}
+                                            />
+                                        </Document>
+                                    </div>
+                                ) : (
+                                    <img
+                                        ref={containerRef}
+                                        src={
+                                            floorPlanPage.dataset.floorPlan.value?.presignedUrl ||
+                                            undefined
                                         }
-                                        value={modal.selectedTool.value}
+                                        alt="Floor plan"
+                                        style={{
+                                            display: isFileLoaded ? "block" : "none",
+                                            width: "auto",
+                                            height: "auto",
+                                            maxWidth: "none",
+                                            maxHeight: "none",
+                                            flexShrink: 0,
+                                        }}
+                                        draggable={false}
+                                        onLoad={() => setIsFileLoaded(true)}
                                     />
                                 )}
-                            </div>
-                            <FloorPlanUploader onFileUpload={(file) => setNewFile(file)} />
-                        </div>
-                    )}
-                    <div className="h-[calc(100vh-314px)] flex justify-center items-center !bg-gray-100 rounded-lg border-2 border-slate-800 shadow-lg overflow-auto">
-                        <div
-                            className="relative max-w-full max-h-full"
-                            onClick={handleCanvasClick}
-                            style={{
-                                cursor:
-                                    modal.selectedTool.value === "mark" ? "crosshair" : "default",
-                            }}
-                        >
-                            {!newFile && !modal.dataSet.value?.filePath ? (
-                                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
-                            ) : (
-                                <>
-                                    {isPdf ? (
-                                        <div ref={containerRef}>
-                                            <Document
-                                                key={
-                                                    newFile
-                                                        ? newFile.name
-                                                        : modal.dataSet.value?.filePath
+
+                                {!isPdf && !isFileLoaded && <Spin />}
+
+                                {isFileLoaded &&
+                                    floorPlanPage.dataset.floorPlan.value?.areas?.map((area) => {
+                                        const isVisible = filterModal.dataSet.value
+                                            ? filterModal.dataSet.value.some(
+                                                  (item: any) =>
+                                                      item.id_primary == area.dataSetInfoId
+                                              )
+                                            : true;
+
+                                        return isVisible ? (
+                                            <Marker
+                                                containerRef={containerRef}
+                                                key={area.id}
+                                                height={MARKER_SIZE.height}
+                                                width={MARKER_SIZE.width}
+                                                position={{ x: area.x, y: area.y }}
+                                                isSelected={
+                                                    floorPlanPage.selectedMarker.value?.id ===
+                                                    area.id
                                                 }
-                                                loading={<Spin />}
-                                                file={
-                                                    newFile
-                                                        ? newFile
-                                                        : modal.dataSet.value?.presignedUrl ?? ""
+                                                onClick={() => {
+                                                    const recentlyCreatedId =
+                                                        floorPlanPage.newlyAddedMarker.value?.id;
+
+                                                    if (
+                                                        (floorPlanPage.edit.visible &&
+                                                            area.id !==
+                                                                floorPlanPage.selectedMarker.value
+                                                                    ?.id) ||
+                                                        (floorPlanPage.selectedTool.value ===
+                                                            TOOL.MARKER &&
+                                                            area.id !== recentlyCreatedId)
+                                                    ) {
+                                                        return;
+                                                    }
+
+                                                    if (area.id !== recentlyCreatedId) {
+                                                        floorPlanPage.form.datasetId.setFieldsValue(
+                                                            {
+                                                                dataSetInfoId: area.dataSetInfoId,
+                                                            }
+                                                        );
+                                                    }
+                                                    floorPlanPage.selectedMarker.setValue(area);
+                                                }}
+                                                onDragEnd={(x, y) =>
+                                                    handleMarkerDragEnd(area?.id ?? "", x, y)
                                                 }
-                                                onLoadSuccess={() => {
-                                                    setIsFileLoaded(true);
+                                                draggable={
+                                                    (floorPlanPage.edit.visible &&
+                                                        area.id ===
+                                                            floorPlanPage.selectedMarker.value
+                                                                ?.id) ||
+                                                    (floorPlanPage.selectedTool.value ===
+                                                        TOOL.MARKER &&
+                                                        area.id ===
+                                                            floorPlanPage.newlyAddedMarker.value
+                                                                ?.id)
+                                                }
+                                                render={({ isSelected, hasMoved }) => {
+                                                    const iconSrc = `/icons/marker-${
+                                                        isSelected ? "selected" : "unselected"
+                                                    }.svg`;
+                                                    const icon = <img src={iconSrc} alt="Marker" />;
+
+                                                    return hasMoved ? (
+                                                        icon
+                                                    ) : (
+                                                        <Tooltip
+                                                            placement="top"
+                                                            title={area.dataSetInfoId}
+                                                            align={{ offset: [0, 0] }}
+                                                        >
+                                                            {icon}
+                                                        </Tooltip>
+                                                    );
                                                 }}
-                                                onLoadError={(error) => {
-                                                    console.error("PDF load error:", error);
-                                                }}
-                                                className="block"
-                                            >
-                                                <Page
-                                                    pageNumber={1}
-                                                    renderTextLayer={false}
-                                                    renderAnnotationLayer={false}
-                                                    className="max-w-full !bg-gray-100"
-                                                    onLoadSuccess={(page) => {
-                                                        // Reposition markers when PDF page loads with new dimensions
-                                                        if (newFile) {
-                                                            const viewport = page.getViewport({
-                                                                scale: 1,
-                                                            });
-                                                            const newWidth = viewport.width;
-                                                            const newHeight = viewport.height;
-
-                                                            modal.dataSet.setValue((prev) => {
-                                                                if (
-                                                                    !prev ||
-                                                                    !prev.areas ||
-                                                                    prev.areas.length === 0
-                                                                )
-                                                                    return prev;
-
-                                                                const repositionedAreas =
-                                                                    repositionOutOfBoundsMarkers(
-                                                                        prev.areas,
-                                                                        newWidth,
-                                                                        newHeight
-                                                                    );
-
-                                                                return {
-                                                                    ...prev,
-                                                                    areas: repositionedAreas,
-                                                                };
-                                                            });
-                                                        }
-                                                    }}
-                                                />
-                                            </Document>
-                                        </div>
-                                    ) : (
-                                        <img
-                                            ref={containerRef}
-                                            src={
-                                                newFile
-                                                    ? imageUrl || undefined
-                                                    : modal.dataSet.value?.presignedUrl || undefined
-                                            }
-                                            alt="Floor plan"
-                                            style={{
-                                                width: "auto",
-                                                height: "auto",
-                                                display: "block",
-                                                maxWidth: "none",
-                                                maxHeight: "none",
-                                                flexShrink: 0,
-                                            }}
-                                            draggable={false}
-                                            onLoad={() => setIsFileLoaded(true)}
-                                        />
-                                    )}
-
-                                    {!isPdf && !isFileLoaded && <Spin />}
-
-                                    {isFileLoaded &&
-                                        modal.dataSet.value?.areas?.map((area) => {
-                                            const isVisible = filterModal.dataSet.value
-                                                ? filterModal.dataSet.value.some(
-                                                      (item: any) =>
-                                                          item.id_primary == area.dataSetInfoId
-                                                  )
-                                                : true;
-
-                                            return isVisible ? (
-                                                <MarkerPoint
-                                                    key={area.id}
-                                                    marker={area}
-                                                    isSelected={
-                                                        modal.selectedArea.value?.id === area.id
-                                                    }
-                                                    selectedTool={modal.selectedTool.value}
-                                                    isHighlighted={highlightMarkers}
-                                                    onClick={() => {
-                                                        modal.selectedArea.setValue(area);
-                                                        modal.form.dataSet.setFieldsValue({
-                                                            dataSetInfoId: area.dataSetInfoId,
-                                                        });
-                                                    }}
-                                                    onDragEnd={(x, y) =>
-                                                        handleMarkerDragEnd(area?.id ?? "", x, y)
-                                                    }
-                                                    isEditable={modal.edit.visible}
-                                                    containerRef={containerRef}
-                                                />
-                                            ) : null;
-                                        })}
-                                </>
-                            )}
-                        </div>
+                                            />
+                                        ) : null;
+                                    })}
+                            </>
+                        )}
                     </div>
                 </div>
             </Card>

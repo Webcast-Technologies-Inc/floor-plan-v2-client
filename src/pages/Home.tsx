@@ -1,9 +1,10 @@
-import { EyeOutlined } from "@ant-design/icons";
 import { Map } from "@vis.gl/react-google-maps";
-import { Alert, Button, Spin } from "antd";
+import { Alert, Spin } from "antd";
+import { Eye, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useGetAllLandmark } from "../api/hooks/useGetAllLandmark";
 import ClusteredLocationMarkers from "../component/google-maps/ClusteredLocationMarkers";
+import { Button } from "../component/ui/button";
 import { MANILA_POSITION } from "../constant";
 
 const Home = () => {
@@ -44,28 +45,52 @@ const Home = () => {
                             lng: +longitude,
                         })}
                         renderMarker={() => <span className="text-2xl">📍</span>}
-                        renderInfoWindow={(e) => (
-                            <div className="grid grid-cols-2">
-                                <div>
-                                    <p>Id :</p>
-                                    <p>Name :</p>
-                                    <p>Category :</p>
-                                    <p>Longitude :</p>
-                                    <p>Latitude :</p>
-                                    <p>Floor Plan :</p>
-                                </div>
-                                <div>
-                                    <div>{e.id}</div>
-                                    <div>{e.name}</div>
-                                    <div>{e.category}</div>
-                                    <div>{e.longitude}</div>
-                                    <div>{e.latitude}</div>
-                                    <Button
-                                        icon={<EyeOutlined />}
-                                        onClick={() => {
-                                            navigate(`/floor-plan?id=${e.id}&name=${e.name}`);
-                                        }}
-                                    />
+                        renderPopup={(e, close) => (
+                            <div className="absolute bottom-[4.4rem] -translate-x-1/2">
+                                <div className="relative w-[330px] bg-[rgba(0,0,0,0.8)] text-sm text-white rounded-md">
+                                    {/* Arrow */}
+                                    <div className="h-8 w-[68px] absolute -bottom-8 left-1/2 -translate-x-1/2 rotate-180 bg-[rgba(0,0,0,0.8)] [clip-path:polygon(50%_0%,_0%_100%,_100%_100%)]" />
+
+                                    <div className="max-h-96 !p-5 !space-y-7 overflow-auto">
+                                        <div className="text-[15px] font-bold grid grid-cols-2 items-center [&>*:nth-child(even)]:text-right">
+                                            <p>Market Block</p>
+                                            <div className="flex justify-end">
+                                                <Button
+                                                    onClick={close}
+                                                    className="p-0 h-auto w-auto cursor-pointer text-white"
+                                                    variant={"link"}
+                                                >
+                                                    <X strokeWidth={3} />
+                                                </Button>
+                                            </div>
+                                        </div>
+                                        <div className="text-[13px] grid grid-cols-2 items-center [&>*:nth-child(even)]:text-right gap-y-[5px]">
+                                            <p>FLOOR PLAN</p>
+                                            <div className="flex justify-end">
+                                                <Button
+                                                    onClick={() => {
+                                                        navigate(
+                                                            `/floor-plan?id=${e.id}&name=${e.name}`
+                                                        );
+                                                    }}
+                                                    className="p-0 h-auto w-auto cursor-pointer text-white"
+                                                    variant={"link"}
+                                                >
+                                                    <Eye />
+                                                </Button>
+                                            </div>
+
+                                            {Object.entries(e).map(
+                                                ([key, value]) =>
+                                                    key !== "__typename" && (
+                                                        <>
+                                                            <p>{key.toUpperCase()}</p>
+                                                            <p className="uppercase">{value}</p>
+                                                        </>
+                                                    )
+                                            )}
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         )}
